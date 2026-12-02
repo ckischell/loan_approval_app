@@ -1,73 +1,97 @@
 import streamlit as st
 import pickle
 import pandas as pd
-import sklearn
 
-# Load the trained model from the same folder
+# Load the trained model
 with open("my_model.pkl", "rb") as file:
     model = pickle.load(file)
 
 st.title("Loan Approval & Lender Optimizer")
 st.header("Enter Loan Applicant's Details")
 
-# Numeric inputs
-fico = st.slider("FICO Score", min_value=300, max_value=850, value=700, step=5)
-req_amount = st.slider("Requested Loan Amount ($)", min_value=1000, max_value=100000, value=15000, step=500)
-income = st.number_input("Monthly Gross Income ($)", min_value=500, max_value=50000, value=5000, step=250)
+# Numeric & binary inputs matching model features
+fico = st.slider("FICO Score", min_value=300, max_value=850, value=680, step=5)
+req_amount = st.slider("Requested Loan Amount ($)", min_value=1000, max_value=100000, value=20000, step=500)
+income = st.number_input("Monthly Gross Income ($)", min_value=500, max_value=50000, value=4500, step=250)
 housing = st.number_input("Monthly Housing Payment ($)", min_value=0, max_value=20000, value=1500, step=100)
+bankrupt = st.selectbox("Ever Bankrupt or Foreclosed?", ["No", "Yes"])
 
-# Categorical inputs
-reason = st.selectbox("Reason for Loan", ["debt_consolidation", "home_improvement", "major_purchase", "medical", "other"])
-emp_status = st.selectbox("Employment Status", ["full_time", "part_time", "self_employed", "unemployed"])
-emp_sector = st.selectbox("Employment Sector", ["Healthcare", "Technology", "Finance", "Retail", "Education", "Unknown"])
+# Categorical inputs matching exact training categories
+reason_map = {
+    "Debt Consolidation": "Reason_debt_conslidation",
+    "Credit Card Refinancing": "Reason_credit_card_refinancing",
+    "Home Improvement": "Reason_home_improvement",
+    "Major Purchase": "Reason_major_purchase",
+    "Other": "Reason_other",
+    "Auto / Baseline": None,
+}
+reason = st.selectbox("Reason for Loan", list(reason_map.keys()))
 
-# Match lender labels automatically to what the model was trained on
-model_cols = list(getattr(model, "feature_names_in_", []))
-if any("Lender_Lender A" in col for col in model_cols):
-    bounties = {"Lender A": 250, "Lender B": 350, "Lender C": 150}
-else:
-    bounties = {"A": 250, "B": 350, "C": 150}
+emp_status_map = {
+    "Full-Time": None,
+    "Part-Time": "Employment_Status_part_time",
+    "Unemployed": "Employment_Status_unemployed",
+}
+emp_status = st.selectbox("Employment Status", list(emp_status_map.keys()))
+
+sector_map = {
+    "Information Technology": "Employment_Sector_information_technology",
+    "Health Care": "Employment_Sector_health_care",
+    "Financials": "Employment_Sector_financials",
+    "Consumer Discretionary": "Employment_Sector_consumer_discretionary",
+    "Consumer Staples": "Employment_Sector_consumer_staples",
+    "Communication Services": "Employment_Sector_communication_services",
+    "Industrials": "Employment_Sector_industrials",
+    "Energy": "Employment_Sector_energy",
+    "Materials": "Employment_Sector_materials",
+    "Real Estate": "Employment_Sector_real_estate",
+    "Utilities": "Employment_Sector_utilities",
+    "Other / Baseline": None,
+}
+sector = st.selectbox("Employment Sector", list(sector_map.keys()))
+
+bounties = {"Lender A": 250, "Lender B": 350, "Lender C": 150}
+model_cols = list(model.feature_names_in_)
 
 if st.button("Evaluate Loan & Recommend Lender"):
     best_lender = None
     best_ev = -1
     results = []
 
-    for lender, bounty in bounties.items():
-        input_data = pd.DataFrame({
-            "Requested_Loan_Amount": [req_amount],
-            "Granted_Loan_Amount": [req_amount],
-            "FICO_score": [fico],
-            "Monthly_Gross_Income": [income],
-            "Monthly_Housing_Payment": [housing],
-            "Reason": [reason],
-            "Employment_Status": [emp_status],
-            "Employment_Sector": [emp_sector],
-            "Lender": [lender],
-            "Housing_to_Income_Ratio": [housing / (income + 1)],
-            "Loan_to_Income_Ratio": [req_amount / ((income * 12) + 1)]
-        })
+    for lender_name, bounty in bounties.items():
+        # Start with all model columns initialized to 0
+        row = {col: 0 for col in model_cols}
 
-        if hasattr(model, "named_steps"):
-            input_final = input_data
-        else:
-            input_encoded = pd.get_dummies(
-                input_data, columns=["Reason", "Employment_Status", "Employment_Sector", "Lender"]
-            )
-            for col in model_cols:
-                if col not in input_encoded.columns:
-                    input_encoded[col] = 0
-            input_final = input_encoded[model_cols]
+        # Set numeric and binary values
+        row["Requested_Loan_Amount"] = req_amount
+        row["FICO_score"] = fico
+        row["Monthly_Gross_Income"] = income
+        row["Monthly_Housing_Payment"] = housing
+        row["Ever_Bankrupt_or_Foreclose"] = 1 if bankrupt == "Yes" else 0
 
-        prob = float(model.predict_proba(input_final)[0][1])
+        # Set one-hot encoded categorical flags
+        if reason_map[reason]:
+            row[reason_map[reason]] = 1
+        if emp_status_map[emp_status]:
+            row[emp_status_map[emp_status]] = 1
+        if sector_map[sector]:
+            row[sector_map[sector]] = 1
+
+        # Set Lender flag (Lender A is baseline where both Lender_B and Lender_C are 0)
+        if lender_name == "Lender B":
+            row["Lender_B"] = 1
+        elif lender_name == "Lender C":
+            row["Lender_C"] = 1
+
+        input_df = pd.DataFrame([row])[model_cols]
+        prob = float(model.predict_proba(input_df)[0][1])
         ev = prob * bounty
-        display_name = lender if lender.startswith("Lender") else f"Lender {lender}"
-        results.append((display_name, prob, bounty, ev))
+        results.append((lender_name, prob, bounty, ev))
 
         if ev > best_ev:
             best_ev = ev
-            best_lender = display_name
+            best_lender = lender_name
 
     st.success(f"Recommended Priority: **{best_lender}** (Expected Payout: **${best_ev:.2f}**)")
-    for display_name, prob, bounty, ev in results:
-        st.write(f"**{display_name}:** {prob*100:.1f}% Approval Odds | ${bounty} Bounty | **${ev:.2f} Expected Payout**")
+    for lender_name, prob, bounty, ev in results:
+        st.write(f"**{lender_name}:** {prob*100:.1f}% Approval Odds | ${bounty} Bounty | **${ev:.2f} Expected Payout**")
