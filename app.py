@@ -21,8 +21,12 @@ reason = st.selectbox("Reason for Loan", ["debt_consolidation", "home_improvemen
 emp_status = st.selectbox("Employment Status", ["full_time", "part_time", "self_employed", "unemployed"])
 emp_sector = st.selectbox("Employment Sector", ["Healthcare", "Technology", "Finance", "Retail", "Education", "Unknown"])
 
-# Bounties paid per approved loan by lender
-bounties = {"A": 250, "B": 350, "C": 150}
+# Match lender labels automatically to what the model was trained on
+model_cols = list(getattr(model, "feature_names_in_", []))
+if any("Lender_Lender A" in col for col in model_cols):
+    bounties = {"Lender A": 250, "Lender B": 350, "Lender C": 150}
+else:
+    bounties = {"A": 250, "B": 350, "C": 150}
 
 if st.button("Evaluate Loan & Recommend Lender"):
     best_lender = None
@@ -50,20 +54,20 @@ if st.button("Evaluate Loan & Recommend Lender"):
             input_encoded = pd.get_dummies(
                 input_data, columns=["Reason", "Employment_Status", "Employment_Sector", "Lender"]
             )
-            model_columns = model.feature_names_in_
-            for col in model_columns:
+            for col in model_cols:
                 if col not in input_encoded.columns:
                     input_encoded[col] = 0
-            input_final = input_encoded[model_columns]
+            input_final = input_encoded[model_cols]
 
         prob = float(model.predict_proba(input_final)[0][1])
         ev = prob * bounty
-        results.append((lender, prob, bounty, ev))
+        display_name = lender if lender.startswith("Lender") else f"Lender {lender}"
+        results.append((display_name, prob, bounty, ev))
 
         if ev > best_ev:
             best_ev = ev
-            best_lender = lender
+            best_lender = display_name
 
-    st.success(f"Recommended Priority: **Lender {best_lender}** (Expected Payout: **${best_ev:.2f}**)")
-    for lender, prob, bounty, ev in results:
-        st.write(f"**Lender {lender}:** {prob*100:.1f}% Approval Odds | ${bounty} Bounty | **${ev:.2f} Expected Payout**")
+    st.success(f"Recommended Priority: **{best_lender}** (Expected Payout: **${best_ev:.2f}**)")
+    for display_name, prob, bounty, ev in results:
+        st.write(f"**{display_name}:** {prob*100:.1f}% Approval Odds | ${bounty} Bounty | **${ev:.2f} Expected Payout**")
