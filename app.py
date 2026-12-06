@@ -65,9 +65,9 @@ if st.button("Evaluate Loan & Recommend Lender"):
         # Set numeric and binary values
         # Set standardized numeric and binary values (matching StandardScaler training data)
         row["Requested_Loan_Amount"] = (req_amount - 74503.09) / 226485.6321002888
-        row["FICO_score"] = (fico - 629.3381529411764) / 88.68420141534544
-        row["Monthly_Gross_Income"] = (income - 5808.783776470588) / 2988.185273809977
-        row["Monthly_Housing_Payment"] = (housing - 1888.90072) / 3431.9242822367564
+     row["FICO_score"] = (fico - 629.3381529411764) / 88.68420141534544
+     row["Monthly_Gross_Income"] = (income - 5808.783776470588) / 2988.185273809977
+     row["Monthly_Housing_Payment"] = (housing - 1888.90072) / 3431.9242822367564
         row["Ever_Bankrupt_or_Foreclose"] = 1 if bankrupt == "Yes" else 0
 
         # Set one-hot encoded categorical flags
